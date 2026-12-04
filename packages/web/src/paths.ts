@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
+import { isIPv4 } from "node:net";
 import { join, resolve } from "node:path";
-import { expandHomePath, intFromEnv } from "@sap-notes/core";
+import { expandHomePath, intFromEnv, PublicError } from "@sap-notes/core";
 
 /**
  * Shared by the server (main.ts) and the background launcher (daemon.ts): both must
@@ -9,6 +10,25 @@ import { expandHomePath, intFromEnv } from "@sap-notes/core";
  */
 export function webPort(): number {
   return intFromEnv("SAP_WEB_PORT", 3210, 1, 65535);
+}
+
+/**
+ * Bind address of the web server. Default loopback; another concrete IPv4 address of
+ * this machine (e.g. a WireGuard interface) makes the app reachable there instead.
+ * Wildcards stay forbidden: the Host/Origin check needs exactly one address.
+ */
+export function webHost(): string {
+  const raw = process.env.SAP_WEB_HOST?.trim();
+  if (raw === undefined || raw === "") return "127.0.0.1";
+  if (!isIPv4(raw) || raw === "0.0.0.0" || raw === "255.255.255.255") {
+    throw new PublicError("SAP_WEB_HOST muss eine konkrete IPv4-Adresse dieses Rechners sein (z. B. 127.0.0.1 oder die WireGuard-Adresse), nicht 0.0.0.0.");
+  }
+  return raw;
+}
+
+/** Base URL the browser must use; the server accepts exactly this origin. */
+export function webOrigin(host = webHost(), port = webPort()): string {
+  return `http://${host}:${port}`;
 }
 
 export function webDataDirectory(): string {

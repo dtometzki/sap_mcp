@@ -64,8 +64,11 @@ function json(response: ServerResponse, status: number, data: unknown): void {
  * and a local CLI that fails to start must say why. Only the listen error codes with a
  * known cause are named; everything else stays masked.
  */
-export function describeListenError(error: unknown, port: number): unknown {
+export function describeListenError(error: unknown, port: number, host = "127.0.0.1"): unknown {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EADDRNOTAVAIL") {
+    return new WebError("HOST_UNAVAILABLE", `Adresse ${host} ist auf diesem Rechner nicht vorhanden. Netzwerkschnittstelle (z. B. WireGuard) prüfen oder SAP_WEB_HOST ändern.`);
+  }
   if (code === "EADDRINUSE") {
     return new WebError("PORT_IN_USE", `Port ${port} ist bereits belegt (z. B. durch eine noch laufende SAP-Notes-Web-App mit anderem Datenverzeichnis oder ein anderes Programm). Prozess beenden oder SAP_WEB_PORT ändern.`);
   }
@@ -84,9 +87,15 @@ export interface WebServerOptions {
    * 0 disables the idle lock.
    */
   idleLockMs?: number;
+  /**
+   * Additional public origin behind Cloudflare Access (SAP_WEB_PUBLIC_ORIGIN). Requests
+   * with this Host are served only with a valid Access token; all other rules apply
+   * unchanged with this origin instead of the bound address.
+   */
+  publicAccess?: { origin: string; host: string; verify(token: string | undefined): Promise<boolean> };
 }
 
-/** Fixed loopback host, authenticated API and same-origin JSON mutations (no CORS). */
+/** Fixed bound host (optionally one Access-protected public host), authenticated API and same-origin JSON mutations (no CORS). */
 export function createWebServer(service: WebService, options: WebServerOptions = {}) {
   const appInfo = loadAppInfo();
   // Observe an early read failure even if the About endpoint is never requested.
@@ -140,17 +149,31 @@ export function createWebServer(service: WebService, options: WebServerOptions =
     response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const address = server.address();
     if (!address || typeof address === "string") { response.end(); return; }
-    const host = `127.0.0.1:${address.port}`;
-    const origin = `http://${host}`;
+    // Exactly the bound address (SAP_WEB_HOST, default 127.0.0.1) is a valid Host,
+    // plus the optional public hostname that only passes with a Cloudflare Access token.
+    const localHost = `${address.address}:${address.port}`;
+    const external = options.publicAccess && request.headers.host === options.publicAccess.host ? options.publicAccess : undefined;
+    const origin = external ? external.origin : `http://${localHost}`;
+    const cookieFlags = external ? "Path=/; HttpOnly; Secure; SameSite=Strict" : "Path=/; HttpOnly; SameSite=Strict";
     let authenticated = false;
     const started = generation;
     try {
-      if (request.headers.host !== host) throw new WebError("FORBIDDEN", "Ungültiger Host.", 403);
+      if (!external && request.headers.host !== localHost) throw new WebError("FORBIDDEN", "Ungültiger Host.", 403);
+      if (external) {
+        const assertion = request.headers["cf-access-jwt-assertion"];
+        if (!await external.verify(typeof assertion === "string" ? assertion : undefined)) {
+          throw new WebError("FORBIDDEN", "Cloudflare-Access-Anmeldung erforderlich.", 403);
+        }
+      }
       if (request.headers.origin && request.headers.origin !== origin) throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
-      if (request.headers["sec-fetch-site"] === "cross-site") throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
       const method = request.method ?? "GET";
       const url = new URL(request.url ?? "/", origin);
       if (url.origin !== origin) throw new WebError("FORBIDDEN", "Ungültige Adresse.", 403);
+      // A top-level GET of the start page may come from another site (a link, or the
+      // redirect back from the Cloudflare Access login). It is static, has no side
+      // effects, and the SameSite=Strict session cookie is not sent with it.
+      const crossSiteStart = method === "GET" && url.pathname === "/" && request.headers["sec-fetch-mode"] === "navigate";
+      if (request.headers["sec-fetch-site"] === "cross-site" && !crossSiteStart) throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
       if (method !== "GET" && request.headers.origin !== origin) throw new WebError("FORBIDDEN", "Ursprungsprüfung fehlgeschlagen.", 403);
       const path = url.pathname;
       const asset = assets.get(path);
@@ -183,7 +206,7 @@ export function createWebServer(service: WebService, options: WebServerOptions =
           if (sessions.size >= 32) sessions.clear();
           sessions.add(token);
           touchIdle();
-          response.setHeader("Set-Cookie", `sap_web=${token}; Path=/; HttpOnly; SameSite=Strict`);
+          response.setHeader("Set-Cookie", `sap_web=${token}; ${cookieFlags}`);
           json(response, 200, { unlocked: true });
         } finally { authBusy = false; }
         return;
@@ -201,7 +224,7 @@ export function createWebServer(service: WebService, options: WebServerOptions =
       if (path === "/api/lock" && method === "POST") {
         await authorizedBody();
         await lockAll();
-        response.setHeader("Set-Cookie", "sap_web=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0");
+        response.setHeader("Set-Cookie", `sap_web=; ${cookieFlags}; Max-Age=0`);
         json(response, 200, { unlocked: false }); return;
       }
       let result: unknown;

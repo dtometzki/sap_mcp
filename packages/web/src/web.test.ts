@@ -21,6 +21,7 @@ import { createWebServer, describeListenError, type WebServerOptions } from "./h
 import { renderNote } from "./markdown.js";
 import { loadAppInfo, type AppInfo } from "./about.js";
 import { MAX_FAVORITES, type Favorite } from "./favorites.js";
+import { webHost, webOrigin } from "./paths.js";
 
 const PASSWORD = "master test password 123";
 const SECOND = "a different master password";
@@ -444,6 +445,48 @@ test("a busy or forbidden port is reported by name; other listen errors stay mas
   const forbidden = describeListenError(Object.assign(new Error("listen EACCES"), { code: "EACCES" }), 80);
   assert.ok(forbidden instanceof WebError); assert.equal(forbidden.code, "PORT_FORBIDDEN");
   const other = new Error("cookie secret in message"); assert.equal(describeListenError(other, 3210), other);
+});
+
+test("SAP_WEB_HOST accepts one concrete IPv4 address and rejects wildcards", () => {
+  const previous = process.env.SAP_WEB_HOST;
+  try {
+    delete process.env.SAP_WEB_HOST; assert.equal(webHost(), "127.0.0.1");
+    process.env.SAP_WEB_HOST = " 10.66.0.1 "; assert.equal(webHost(), "10.66.0.1");
+    assert.equal(webOrigin("10.66.0.1", 3299), "http://10.66.0.1:3299");
+    for (const invalid of ["0.0.0.0", "255.255.255.255", "localhost", "::1", "10.66.0", "http://10.66.0.1"]) {
+      process.env.SAP_WEB_HOST = invalid;
+      assert.throws(() => webHost(), /SAP_WEB_HOST/, invalid);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.SAP_WEB_HOST; else process.env.SAP_WEB_HOST = previous;
+  }
+  const missing = describeListenError(Object.assign(new Error("listen EADDRNOTAVAIL"), { code: "EADDRNOTAVAIL" }), 3299, "10.66.0.1");
+  assert.ok(missing instanceof WebError); assert.equal(missing.code, "HOST_UNAVAILABLE"); assert.match(missing.message, /10\.66\.0\.1/);
+});
+
+test("a server bound to another address accepts exactly that Host and Origin", async (t) => {
+  const temp = await temporary();
+  const service = new WebService(new Vault(temp.path), store => new FakeSap(store));
+  const server = createWebServer(service);
+  try {
+    try {
+      await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.2", resolve); });
+    } catch { t.skip("127.0.0.2 ist auf diesem System nicht verfügbar"); return; }
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("No address");
+    const origin = `http://127.0.0.2:${address.port}`;
+    assert.equal((await fetch(`${origin}/api/state`)).status, 200);
+    const status = (host: string) => new Promise<number>((resolve, reject) => {
+      const req = httpRequest({ host: "127.0.0.2", port: address.port, path: "/api/state", headers: { Host: host } }, res => { res.resume(); resolve(res.statusCode ?? 0); });
+      req.once("error", reject); req.end();
+    });
+    assert.equal(await status(`127.0.0.1:${address.port}`), 403);
+    assert.equal(await status(`localhost:${address.port}`), 403);
+    const setup = await fetch(`${origin}/api/setup`, { method: "POST", headers: { Origin: "http://127.0.0.1:" + address.port, "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+    assert.equal(setup.status, 403);
+  } finally {
+    server.close(); server.closeAllConnections();
+    await rm(temp.directory, { recursive: true, force: true });
+  }
 });
 
 test("web:start detaches a healthy server, is idempotent, and web:stop ends it and clears the lock", async () => {

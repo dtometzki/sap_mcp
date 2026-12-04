@@ -7,6 +7,21 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.17.0] – 2026-12-04
+
+### Hinzugefügt
+- Web: `SAP_WEB_HOST` legt die Bind-Adresse fest (Default `127.0.0.1`), z. B. die
+  IP eines WireGuard-Tunnels. Host- und Origin-Prüfung gelten exakt für diese Adresse;
+  `0.0.0.0` und Hostnamen werden abgelehnt, eine fehlende Adresse wird beim Start benannt.
+  `web:start` und `web:status` verwenden dieselbe Adresse.
+- Web: optionaler Zugriff über Cloudflare Tunnel + Access (`SAP_WEB_PUBLIC_ORIGIN`,
+  `SAP_WEB_ACCESS_TEAM_DOMAIN`, `SAP_WEB_ACCESS_AUD`). Die App verifiziert das
+  Access-JWT (RS256, `aud`, `iss`, Gültigkeit) für jede Anfrage unter dem öffentlichen
+  Host; ohne gültiges Token 403. Cookies erhalten dort `Secure`.
+- Web: Ein seitenübergreifender Seitenaufruf der Startseite (z. B. die Rückleitung
+  nach dem Cloudflare-Access-Login oder ein Link) wird nicht mehr mit 403 abgelehnt;
+  API, Assets und alle anderen seitenübergreifenden Anfragen bleiben gesperrt.
+
 ## [1.16.0] – 2026-09-16
 
 ### Hinzugefügt

@@ -35,6 +35,13 @@ MCP benötigt anschließend die Anmeldung über `npm run login` oder konfigurier
 Auto-Login-Zugangsdaten. Web wird unter `http://127.0.0.1:3210` bedient und verwaltet
 SAP-Zugang und Sessions ausschließlich im verschlüsselten Tresor.
 
+## Container-Betrieb
+
+Dockerfile und Compose-Konfiguration liegen im separaten Repository
+`sap_mcp_docker`, das dieses Repository als Git-Submodule einbindet. Für den Zugriff
+über WireGuard oder Cloudflare Tunnel + Access siehe `SAP_WEB_HOST` und
+`SAP_WEB_PUBLIC_ORIGIN` in der [Web-Anleitung](packages/web/README.md).
+
 ## Entwicklung im Repository
 
 ```bash
@@ -84,7 +91,8 @@ Prozessvariablen haben Vorrang. `SAP_ENV_FILE` bleibt exklusiv.
 
 MCP speichert seine Session weiterhin unter `~/.sap-notes-mcp/session.json`;
 Web verwendet `~/.sap-notes-web`. Beide können parallel laufen. Bestehende Daten
-benötigen keine Migration. Der Web-Server bleibt auf `127.0.0.1` beschränkt.
+benötigen keine Migration. Der Web-Server bleibt standardmäßig auf `127.0.0.1` beschränkt
+(`SAP_WEB_HOST`, siehe [Web-Anleitung](packages/web/README.md)).
 
 ## Archive erstellen und prüfen
 

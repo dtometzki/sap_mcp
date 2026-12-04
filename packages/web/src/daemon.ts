@@ -2,12 +2,14 @@ import {
   applicationEnvDirectories,
   isEntrypoint,
   loadDotEnv,
+  PublicError,
   scrubCredentialsFromEnv,
 } from "@sap-notes/core";
 import { spawn } from "node:child_process";
 import { mkdir, open, readFile } from "node:fs/promises";
 import { WebError } from "./vault.js";
-import { parseLockPid, processAlive, webDataDirectory, webLockPath, webLogPath, webPort } from "./paths.js";
+import { publicAccessFromEnv } from "./access.js";
+import { parseLockPid, processAlive, webDataDirectory, webLockPath, webLogPath, webOrigin, webPort } from "./paths.js";
 
 /**
  * Background launcher for the web app, so `npm run web` does not have to occupy a
@@ -15,7 +17,7 @@ import { parseLockPid, processAlive, webDataDirectory, webLockPath, webLogPath, 
  * `web:stop` ends it via the PID in server.lock, `web:status` reports both.
  *
  * The server itself is unchanged: it still writes server.lock, still binds to
- * 127.0.0.1 only, and still locks the vault on SIGTERM.
+ * SAP_WEB_HOST only (default 127.0.0.1), and still locks the vault on SIGTERM.
  */
 
 const START_TIMEOUT_MS = 15_000;
@@ -34,9 +36,9 @@ async function lockedPid(lockPath: string): Promise<number | undefined> {
 }
 
 /** Only a healthy server counts as started, not merely a spawned process. */
-async function responds(port: number): Promise<boolean> {
+async function responds(origin: string): Promise<boolean> {
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/about`, { signal: AbortSignal.timeout(2_000) });
+    const response = await fetch(`${origin}/api/about`, { signal: AbortSignal.timeout(2_000) });
     await response.body?.cancel().catch(() => undefined);
     return response.ok;
   } catch {
@@ -46,12 +48,14 @@ async function responds(port: number): Promise<boolean> {
 
 export async function start(envDirectories: readonly string[] = applicationEnvDirectories(import.meta.url)): Promise<void> {
   const port = webPort();
+  const origin = webOrigin(); // validates SAP_WEB_HOST before anything is spawned
+  publicAccessFromEnv(); // and the Cloudflare Access settings
   const directory = webDataDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const lockPath = webLockPath(directory);
   const running = await lockedPid(lockPath);
   if (running !== undefined) {
-    console.log(`SAP Notes läuft bereits (PID ${running}): http://127.0.0.1:${port}`);
+    console.log(`SAP Notes läuft bereits (PID ${running}): ${origin}`);
     return;
   }
   const logPath = webLogPath(directory);
@@ -78,8 +82,8 @@ export async function start(envDirectories: readonly string[] = applicationEnvDi
   const deadline = Date.now() + START_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (exitCode !== undefined) break;
-    if (await responds(port)) {
-      console.log(`SAP Notes gestartet (PID ${child.pid}): http://127.0.0.1:${port}`);
+    if (await responds(origin)) {
+      console.log(`SAP Notes gestartet (PID ${child.pid}): ${origin}`);
       console.log(`Protokoll: ${logPath} — beenden mit: npm run web:stop`);
       return;
     }
@@ -120,10 +124,10 @@ export async function status(): Promise<void> {
     console.log(`SAP Notes läuft nicht. Starten mit: npm run web:start (Port ${port})`);
     return;
   }
-  const healthy = await responds(port);
+  const healthy = await responds(webOrigin());
   console.log(
     healthy
-      ? `SAP Notes läuft (PID ${pid}): http://127.0.0.1:${port}`
+      ? `SAP Notes läuft (PID ${pid}): ${webOrigin()}`
       : `Prozess ${pid} hält server.lock, antwortet aber nicht auf Port ${port} (anderer SAP_WEB_PORT beim Start?).`,
   );
 }
@@ -142,7 +146,7 @@ async function main(envDirectories: readonly string[]): Promise<void> {
 
 export async function run(envDirectories: readonly string[] = applicationEnvDirectories(import.meta.url)): Promise<void> {
   await main(envDirectories).catch((error: unknown) => {
-    console.error(error instanceof WebError ? error.message : "Der Befehl konnte nicht ausgeführt werden.");
+    console.error(error instanceof WebError || error instanceof PublicError ? error.message : "Der Befehl konnte nicht ausgeführt werden.");
     process.exitCode = 1;
   });
 }
