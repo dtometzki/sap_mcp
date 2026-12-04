@@ -89,13 +89,18 @@ Installation ohne Git-Metadaten steht beim Commit „Nicht verfügbar“.
 
 | Variable | Default | Zweck |
 |---|---|---|
+| `SAP_WEB_HOST` | `127.0.0.1` | Bind-Adresse: genau eine IPv4-Adresse dieses Rechners, z. B. die eines WireGuard-Tunnels. `0.0.0.0` ist nicht erlaubt. Fehlt die Adresse beim Start, bricht er mit einer Meldung ab |
 | `SAP_WEB_PORT` | `3210` | Lokaler HTTP-Port, 1–65535. Ist der Port belegt, bricht der Start mit einer entsprechenden Meldung ab |
 | `SAP_WEB_DATA_DIR` | `~/.sap-notes-web` | Datenverzeichnis mit `vault.enc`, Prozess-Sperrdatei `server.lock` und `web.log` des Hintergrundstarts |
 | `SAP_WEB_IDLE_LOCK_MS` | `1800000` | Tresor nach Inaktivität sperren, alle Browser-Sitzungen abmelden (0 = deaktiviert) |
 | `SAP_WEB_VAULT_B64_1` … `_4` | – | Optional, für Cursor Cloud: Base64-Teile einer vorhandenen `vault.enc`. Alle vier müssen gesetzt sein; `scripts/cloud-web-start.sh` setzt sie zu `vault.enc` zusammen und startet die Web-App. Werte nie ins Repository oder in Logs schreiben |
 
-Nur die exakte Adresse `http://127.0.0.1:<Port>` wird akzeptiert, kein Netzwerkzugriff,
-kein Reverse-Proxy und kein öffentliches Hosting. Das lokale HTTP-Cookie hat
+Nur die exakte Adresse `http://<SAP_WEB_HOST>:<Port>` wird akzeptiert (Default
+`http://127.0.0.1:<Port>`), kein Reverse-Proxy und kein öffentliches Hosting. Eine
+andere Adresse als `127.0.0.1` ist nur für ein vertrauenswürdiges, verschlüsseltes
+Netz wie einen WireGuard-Tunnel gedacht: Der Datenverkehr der App selbst ist reines
+HTTP, und jedes Gerät in diesem Netz erreicht die Anmeldeseite. Den Port per Firewall
+auf die eigenen Geräte beschränken. Das lokale HTTP-Cookie hat
 `HttpOnly` und `SameSite=Strict`; Host-/Origin-Prüfung, JSON-Anfragen und eine
 restriktive Content Security Policy schützen die lokale Oberfläche. Es gibt keine
 CORS-Freigabe. Maximal fünf Entsperr-/Passwortprüfungen pro Minute sind erlaubt.

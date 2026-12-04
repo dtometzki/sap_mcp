@@ -4,10 +4,10 @@
 #   docker compose up -d web          # Web-App: http://127.0.0.1:3210
 #   docker compose run --rm -i -T mcp # MCP-Server über stdio (für MCP-Clients)
 #
-# Die Web-App lauscht bewusst nur auf 127.0.0.1 und akzeptiert ausschließlich den
-# Host 127.0.0.1:<Port>. Ein Port-Mapping würde daran scheitern; deshalb teilt der
-# Container den Netzwerk-Namespace des Hosts (nur Linux). Erreichbar bleibt die App
-# so weiterhin nur lokal auf diesem Rechner.
+# Die Web-App lauscht auf genau einer Adresse (SAP_WEB_HOST, Default 127.0.0.1) und
+# akzeptiert ausschließlich den Host <Adresse>:<Port>. Ein Port-Mapping würde daran
+# scheitern; deshalb teilt der Container den Netzwerk-Namespace des Hosts (nur Linux).
+# Für Zugriff über WireGuard SAP_WEB_HOST=<WireGuard-IP> in der .env setzen.
 
 x-app: &app
   build: .
@@ -25,12 +25,13 @@ services:
     restart: unless-stopped
     command: ["node", "dist/web/main.js"]
     environment:
+      SAP_WEB_HOST: ${SAP_WEB_HOST:-127.0.0.1}
       SAP_WEB_PORT: ${SAP_WEB_PORT:-3210}
     volumes:
       - web-data:/data/web
     stop_grace_period: 20s
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:'+(process.env.SAP_WEB_PORT||3210)+'/api/about').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://'+(process.env.SAP_WEB_HOST||'127.0.0.1')+':'+(process.env.SAP_WEB_PORT||3210)+'/api/about').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       start_period: 15s

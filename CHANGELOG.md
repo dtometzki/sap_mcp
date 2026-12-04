@@ -16,6 +16,10 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
   Daten liegen in den Volumes `web-data` und `mcp-data`, MCP-Anhänge im Bind-Mount
   `./attachments`.
 - `compose.gui.yaml` für sichtbaren Chromium über X11/XWayland (MFA-Login).
+- Web: `SAP_WEB_HOST` legt die Bind-Adresse fest (Default `127.0.0.1`), z. B. die
+  IP eines WireGuard-Tunnels. Host- und Origin-Prüfung gelten exakt für diese Adresse;
+  `0.0.0.0` und Hostnamen werden abgelehnt, eine fehlende Adresse wird beim Start benannt.
+  `web:start`/`web:status` und der Compose-Healthcheck verwenden dieselbe Adresse.
 
 ## [1.16.0] – 2026-09-16
 

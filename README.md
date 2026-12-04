@@ -47,10 +47,21 @@ docker compose ps                        # Status inkl. Healthcheck
 docker compose down                      # sperrt den Tresor (SIGTERM)
 ```
 
-Die Web-App bleibt auf `127.0.0.1` beschränkt und prüft den Host-Header exakt.
+Die Web-App lauscht auf genau einer Adresse und prüft den Host-Header exakt.
 Deshalb nutzt der Dienst `network_mode: host` statt eines Port-Mappings; das
-funktioniert nur unter Linux. Ein anderer Port wird mit `SAP_WEB_PORT=3299 docker
-compose up -d web` gesetzt. Der Tresor liegt im Volume `web-data` unter `/data/web`.
+funktioniert nur unter Linux. Adresse und Port kommen aus der `.env` neben
+`compose.yaml`; der Tresor liegt im Volume `web-data` unter `/data/web`.
+
+Für den Zugriff über einen WireGuard-Tunnel die Tunnel-IP des Servers eintragen und
+die App danach unter genau dieser Adresse aufrufen (nicht über `127.0.0.1`):
+
+```dotenv
+SAP_WEB_HOST=10.66.0.1
+SAP_WEB_PORT=3299
+```
+
+Die Schnittstelle muss beim Start existieren; sonst bricht er mit einer Meldung ab
+und `restart: unless-stopped` versucht es erneut.
 
 MCP läuft pro Client-Aufruf als eigener Container über stdio. Vorher einmalig
 `mkdir attachments` (Ziel der Anhänge, alternativ `SAP_ATTACHMENT_HOST_DIR`):
@@ -130,7 +141,8 @@ Prozessvariablen haben Vorrang. `SAP_ENV_FILE` bleibt exklusiv.
 
 MCP speichert seine Session weiterhin unter `~/.sap-notes-mcp/session.json`;
 Web verwendet `~/.sap-notes-web`. Beide können parallel laufen. Bestehende Daten
-benötigen keine Migration. Der Web-Server bleibt auf `127.0.0.1` beschränkt.
+benötigen keine Migration. Der Web-Server bleibt standardmäßig auf `127.0.0.1` beschränkt
+(`SAP_WEB_HOST`, siehe [Web-Anleitung](packages/web/README.md)).
 
 ## Archive erstellen und prüfen
 

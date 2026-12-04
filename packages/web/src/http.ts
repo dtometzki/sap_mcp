@@ -64,8 +64,11 @@ function json(response: ServerResponse, status: number, data: unknown): void {
  * and a local CLI that fails to start must say why. Only the listen error codes with a
  * known cause are named; everything else stays masked.
  */
-export function describeListenError(error: unknown, port: number): unknown {
+export function describeListenError(error: unknown, port: number, host = "127.0.0.1"): unknown {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EADDRNOTAVAIL") {
+    return new WebError("HOST_UNAVAILABLE", `Adresse ${host} ist auf diesem Rechner nicht vorhanden. Netzwerkschnittstelle (z. B. WireGuard) prüfen oder SAP_WEB_HOST ändern.`);
+  }
   if (code === "EADDRINUSE") {
     return new WebError("PORT_IN_USE", `Port ${port} ist bereits belegt (z. B. durch eine noch laufende SAP-Notes-Web-App mit anderem Datenverzeichnis oder ein anderes Programm). Prozess beenden oder SAP_WEB_PORT ändern.`);
   }
@@ -140,7 +143,8 @@ export function createWebServer(service: WebService, options: WebServerOptions =
     response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const address = server.address();
     if (!address || typeof address === "string") { response.end(); return; }
-    const host = `127.0.0.1:${address.port}`;
+    // Exactly the bound address (SAP_WEB_HOST, default 127.0.0.1) is a valid Host.
+    const host = `${address.address}:${address.port}`;
     const origin = `http://${host}`;
     let authenticated = false;
     const started = generation;

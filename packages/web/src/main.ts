@@ -12,7 +12,7 @@ import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { Vault, WebError } from "./vault.js";
 import { BrowserSapGateway, WebService } from "./sap.js";
 import { createWebServer, describeListenError } from "./http.js";
-import { parseLockPid, webDataDirectory, webLockPath, webPort } from "./paths.js";
+import { parseLockPid, webDataDirectory, webHost, webLockPath, webOrigin, webPort } from "./paths.js";
 
 async function main(envDirectories: readonly string[]): Promise<void> {
   loadDotEnv(envDirectories);
@@ -20,6 +20,7 @@ async function main(envDirectories: readonly string[]): Promise<void> {
   scrubCredentialsFromEnv();
   const config = { ...loadConfig(), username: undefined, password: undefined, autoLoginEnabled: true };
   const port = webPort();
+  const host = webHost();
   const idleLockMs = intFromEnv("SAP_WEB_IDLE_LOCK_MS", 30 * 60_000, 0);
   const directory = webDataDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -59,9 +60,9 @@ async function main(envDirectories: readonly string[]): Promise<void> {
   process.once("SIGINT", () => { void shutdown(); });
   process.once("SIGTERM", () => { void shutdown(); });
   try {
-    await new Promise<void>((resolveStart, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolveStart); });
-    console.log(`SAP Notes: http://127.0.0.1:${port}`);
-  } catch (error) { await shutdown(); throw describeListenError(error, port); }
+    await new Promise<void>((resolveStart, reject) => { server.once("error", reject); server.listen(port, host, resolveStart); });
+    console.log(`SAP Notes: ${webOrigin(host, port)}`);
+  } catch (error) { await shutdown(); throw describeListenError(error, port, host); }
 }
 export async function run(envDirectories: readonly string[] = applicationEnvDirectories(import.meta.url)): Promise<void> {
   await main(envDirectories).catch((error: unknown) => {
