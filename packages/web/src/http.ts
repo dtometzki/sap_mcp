@@ -166,10 +166,14 @@ export function createWebServer(service: WebService, options: WebServerOptions =
         }
       }
       if (request.headers.origin && request.headers.origin !== origin) throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
-      if (request.headers["sec-fetch-site"] === "cross-site") throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
       const method = request.method ?? "GET";
       const url = new URL(request.url ?? "/", origin);
       if (url.origin !== origin) throw new WebError("FORBIDDEN", "Ungültige Adresse.", 403);
+      // A top-level GET of the start page may come from another site (a link, or the
+      // redirect back from the Cloudflare Access login). It is static, has no side
+      // effects, and the SameSite=Strict session cookie is not sent with it.
+      const crossSiteStart = method === "GET" && url.pathname === "/" && request.headers["sec-fetch-mode"] === "navigate";
+      if (request.headers["sec-fetch-site"] === "cross-site" && !crossSiteStart) throw new WebError("FORBIDDEN", "Fremder Ursprung ist nicht erlaubt.", 403);
       if (method !== "GET" && request.headers.origin !== origin) throw new WebError("FORBIDDEN", "Ursprungsprüfung fehlgeschlagen.", 403);
       const path = url.pathname;
       const asset = assets.get(path);

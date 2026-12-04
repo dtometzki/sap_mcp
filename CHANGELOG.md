@@ -24,6 +24,9 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
   `SAP_WEB_ACCESS_TEAM_DOMAIN`, `SAP_WEB_ACCESS_AUD`). Die App verifiziert das
   Access-JWT (RS256, `aud`, `iss`, Gültigkeit) für jede Anfrage unter dem öffentlichen
   Host; ohne gültiges Token 403. Cookies erhalten dort `Secure`.
+- Web: Ein seitenübergreifender Seitenaufruf der Startseite (z. B. die Rückleitung
+  nach dem Cloudflare-Access-Login oder ein Link) wird nicht mehr mit 403 abgelehnt;
+  API, Assets und alle anderen seitenübergreifenden Anfragen bleiben gesperrt.
 
 ## [1.16.0] – 2026-09-16
 

@@ -109,6 +109,12 @@ test("the public host is served only with a valid Access token and its own origi
     assert.equal((await send("/", host)).status, 403, "no token, not even the page");
     assert.equal((await send("/api/about", { ...host, "Cf-Access-Jwt-Assertion": "bad" })).status, 403);
     assert.equal((await send("/", { ...host, "Cf-Access-Jwt-Assertion": "good" })).status, 200);
+    // Redirect back from the Access login: a cross-site top-level navigation to the start page.
+    const navigation = { ...host, "Cf-Access-Jwt-Assertion": "good", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate" };
+    assert.equal((await send("/", navigation)).status, 200);
+    assert.equal((await send("/api/state", navigation)).status, 403, "only the start page");
+    assert.equal((await send("/app.js", navigation)).status, 403);
+    assert.equal((await send("/", { ...navigation, "Sec-Fetch-Mode": "cors" })).status, 403);
     const authed = { ...host, "Cf-Access-Jwt-Assertion": "good" };
     assert.equal((await send("/api/setup", { ...authed, Origin: `http://127.0.0.1:${address.port}` }, { password: "master test password 123" })).status, 403);
     assert.equal((await send("/api/setup", { ...authed, Origin: "http://notes.example.com" }, { password: "master test password 123" })).status, 403);
