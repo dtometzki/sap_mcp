@@ -5,6 +5,7 @@ import {
   loadDotEnv,
   PublicError,
   safeErrorMessage,
+  type JwtCheck,
   type JwtClaims,
 } from "@sap-notes/core";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -80,7 +81,7 @@ export function mcpHttpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): McpH
   };
 }
 
-export type VerifyToken = (token: string | undefined) => Promise<JwtClaims | undefined>;
+export type VerifyToken = (token: string | undefined) => Promise<JwtCheck>;
 
 function hasRole(claims: JwtClaims, role: string): boolean {
   const realm = claims.realm_access as { roles?: unknown } | undefined;
@@ -109,7 +110,7 @@ class HttpError extends Error {
 }
 
 /** The HTTP front: metadata, token check, then one stateless MCP exchange per request. */
-export function createMcpHttpServer(config: McpHttpConfig, newMcpServer: () => McpServer, verifyToken: VerifyToken): Server {
+export function createMcpHttpServer(config: McpHttpConfig, newMcpServer: () => McpServer, verifyToken: VerifyToken, log: (line: string) => void = line => { process.stderr.write(`[sap-notes] ${line}\n`); }): Server {
   const metadataUrl = `${config.publicOrigin}${PRM_PATH}${MCP_PATH}`;
   const metadata = {
     resource: config.resource,
@@ -157,12 +158,16 @@ export function createMcpHttpServer(config: McpHttpConfig, newMcpServer: () => M
 
     const authorization = request.headers.authorization;
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : undefined;
-    const claims = await verifyToken(token);
-    if (!claims) {
+    const result = await verifyToken(token);
+    if (!result.ok) {
+      // A request without any token is the normal start of the OAuth flow; log only real rejections.
+      if (token) log(`401 token rejected: ${result.reason}`);
       sendJson(response, 401, { error: "invalid_token" }, { "WWW-Authenticate": challenge(token ? "invalid_token" : undefined) });
       return;
     }
+    const { claims } = result;
     if (config.requiredRole && !hasRole(claims, config.requiredRole)) {
+      log(`403 role ${config.requiredRole} missing: sub=${JSON.stringify(claims.sub ?? null)}, realm roles=${JSON.stringify((claims.realm_access as { roles?: unknown } | undefined)?.roles ?? null)}`);
       sendJson(response, 403, { error: "insufficient_scope" }, { "WWW-Authenticate": challenge("insufficient_scope") });
       return;
     }
@@ -187,7 +192,7 @@ export async function run(envDirectories: readonly string[] = applicationEnvDire
     const config = mcpHttpConfigFromEnv();
     const sap: SapContext = createSapContext();
     const verifier = new JwtVerifier({ issuer: config.issuer, audience: config.audience, jwksUrl: config.jwksUrl });
-    const server = createMcpHttpServer(config, () => createMcpServer(sap), token => verifier.verify(token));
+    const server = createMcpHttpServer(config, () => createMcpServer(sap), token => verifier.check(token));
     let stopping = false;
     const shutdown = async (): Promise<void> => {
       if (stopping) return; stopping = true;
