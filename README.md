@@ -63,6 +63,18 @@ SAP_WEB_PORT=3299
 Die Schnittstelle muss beim Start existieren; sonst bricht er mit einer Meldung ab
 und `restart: unless-stopped` versucht es erneut.
 
+Für Cloudflare Tunnel + Zero Trust zusätzlich in der `.env` setzen und im Tunnel den
+Public Hostname auf `http://10.66.0.1:3299` zeigen lassen (Access-Application mit
+Policy für die eigene Identität vorher anlegen):
+
+```dotenv
+SAP_WEB_PUBLIC_ORIGIN=https://notes.example.com
+SAP_WEB_ACCESS_TEAM_DOMAIN=team.cloudflareaccess.com
+SAP_WEB_ACCESS_AUD=<AUD-Tag>
+```
+
+Die App prüft das Access-Token selbst; Details in der [Web-Anleitung](packages/web/README.md).
+
 MCP läuft pro Client-Aufruf als eigener Container über stdio. Vorher einmalig
 `mkdir attachments` (Ziel der Anhänge, alternativ `SAP_ATTACHMENT_HOST_DIR`):
 

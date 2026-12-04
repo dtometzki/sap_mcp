@@ -8,6 +8,7 @@ import {
 import { spawn } from "node:child_process";
 import { mkdir, open, readFile } from "node:fs/promises";
 import { WebError } from "./vault.js";
+import { publicAccessFromEnv } from "./access.js";
 import { parseLockPid, processAlive, webDataDirectory, webLockPath, webLogPath, webOrigin, webPort } from "./paths.js";
 
 /**
@@ -48,6 +49,7 @@ async function responds(origin: string): Promise<boolean> {
 export async function start(envDirectories: readonly string[] = applicationEnvDirectories(import.meta.url)): Promise<void> {
   const port = webPort();
   const origin = webOrigin(); // validates SAP_WEB_HOST before anything is spawned
+  publicAccessFromEnv(); // and the Cloudflare Access settings
   const directory = webDataDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const lockPath = webLockPath(directory);

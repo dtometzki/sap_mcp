@@ -12,6 +12,7 @@ import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { Vault, WebError } from "./vault.js";
 import { BrowserSapGateway, WebService } from "./sap.js";
 import { createWebServer, describeListenError } from "./http.js";
+import { AccessVerifier, publicAccessFromEnv } from "./access.js";
 import { parseLockPid, webDataDirectory, webHost, webLockPath, webOrigin, webPort } from "./paths.js";
 
 async function main(envDirectories: readonly string[]): Promise<void> {
@@ -21,6 +22,7 @@ async function main(envDirectories: readonly string[]): Promise<void> {
   const config = { ...loadConfig(), username: undefined, password: undefined, autoLoginEnabled: true };
   const port = webPort();
   const host = webHost();
+  const access = publicAccessFromEnv();
   const idleLockMs = intFromEnv("SAP_WEB_IDLE_LOCK_MS", 30 * 60_000, 0);
   const directory = webDataDirectory();
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -48,7 +50,11 @@ async function main(envDirectories: readonly string[]): Promise<void> {
   await lockFile.writeFile(String(process.pid));
   const vault = new Vault(join(directory, "vault.enc"));
   const service = new WebService(vault, (store, credentials) => new BrowserSapGateway(config, store, credentials));
-  const server = createWebServer(service, { idleLockMs });
+  const verifier = access ? new AccessVerifier(access) : undefined;
+  const server = createWebServer(service, {
+    idleLockMs,
+    ...(access && verifier ? { publicAccess: { origin: access.origin, host: access.host, verify: (token: string | undefined) => verifier.verify(token) } } : {}),
+  });
   let stopping = false;
   const shutdown = async (): Promise<void> => {
     if (stopping) return; stopping = true;
@@ -62,6 +68,7 @@ async function main(envDirectories: readonly string[]): Promise<void> {
   try {
     await new Promise<void>((resolveStart, reject) => { server.once("error", reject); server.listen(port, host, resolveStart); });
     console.log(`SAP Notes: ${webOrigin(host, port)}`);
+    if (access) console.log(`SAP Notes (Cloudflare Access): ${access.origin}`);
   } catch (error) { await shutdown(); throw describeListenError(error, port, host); }
 }
 export async function run(envDirectories: readonly string[] = applicationEnvDirectories(import.meta.url)): Promise<void> {

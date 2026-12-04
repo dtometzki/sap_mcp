@@ -90,6 +90,9 @@ Installation ohne Git-Metadaten steht beim Commit „Nicht verfügbar“.
 | Variable | Default | Zweck |
 |---|---|---|
 | `SAP_WEB_HOST` | `127.0.0.1` | Bind-Adresse: genau eine IPv4-Adresse dieses Rechners, z. B. die eines WireGuard-Tunnels. `0.0.0.0` ist nicht erlaubt. Fehlt die Adresse beim Start, bricht er mit einer Meldung ab |
+| `SAP_WEB_PUBLIC_ORIGIN` | – | Optional: zusätzliche öffentliche Adresse hinter Cloudflare Tunnel und Access, genau `https://<Hostname>`. Nur zusammen mit den beiden folgenden Variablen |
+| `SAP_WEB_ACCESS_TEAM_DOMAIN` | – | Zero-Trust-Team, z. B. `team.cloudflareaccess.com`; Aussteller und Quelle der Signaturschlüssel |
+| `SAP_WEB_ACCESS_AUD` | – | AUD-Tag der Access-Application |
 | `SAP_WEB_PORT` | `3210` | Lokaler HTTP-Port, 1–65535. Ist der Port belegt, bricht der Start mit einer entsprechenden Meldung ab |
 | `SAP_WEB_DATA_DIR` | `~/.sap-notes-web` | Datenverzeichnis mit `vault.enc`, Prozess-Sperrdatei `server.lock` und `web.log` des Hintergrundstarts |
 | `SAP_WEB_IDLE_LOCK_MS` | `1800000` | Tresor nach Inaktivität sperren, alle Browser-Sitzungen abmelden (0 = deaktiviert) |
@@ -100,7 +103,17 @@ Nur die exakte Adresse `http://<SAP_WEB_HOST>:<Port>` wird akzeptiert (Default
 andere Adresse als `127.0.0.1` ist nur für ein vertrauenswürdiges, verschlüsseltes
 Netz wie einen WireGuard-Tunnel gedacht: Der Datenverkehr der App selbst ist reines
 HTTP, und jedes Gerät in diesem Netz erreicht die Anmeldeseite. Den Port per Firewall
-auf die eigenen Geräte beschränken. Das lokale HTTP-Cookie hat
+auf die eigenen Geräte beschränken.
+
+Mit `SAP_WEB_PUBLIC_ORIGIN` ist die App zusätzlich über einen Cloudflare Tunnel
+erreichbar. Anfragen mit diesem Host werden nur mit gültigem Cloudflare-Access-Token
+(`Cf-Access-Jwt-Assertion`) beantwortet, auch die Startseite: RS256-Signatur gegen die
+Schlüssel des Teams (`/cdn-cgi/access/certs`, eine Stunde zwischengespeichert), `aud`,
+`iss` und Gültigkeit. Ohne gültiges Token, bei falscher Access-Policy oder bei direktem
+Zugriff auf den Origin mit gefälschtem Host antwortet die App mit 403. Origin-Prüfung,
+Master-Passwort und Sitzungen bleiben unverändert; das Cookie erhält dort `Secure`.
+Im Tunnel als Service `http://<SAP_WEB_HOST>:<Port>` eintragen und keinen
+abweichenden HTTP-Host-Header setzen. Das lokale HTTP-Cookie hat
 `HttpOnly` und `SameSite=Strict`; Host-/Origin-Prüfung, JSON-Anfragen und eine
 restriktive Content Security Policy schützen die lokale Oberfläche. Es gibt keine
 CORS-Freigabe. Maximal fünf Entsperr-/Passwortprüfungen pro Minute sind erlaubt.
