@@ -1,6 +1,6 @@
 {
   "name": "sap-notes-mcp",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "description": "SAP Notes MCP and web applications with a shared library",
   "type": "module",
@@ -14,6 +14,7 @@
     "test": "npm run build && node --test packages/*/dist/*.test.js tests/*.test.mjs",
     "login": "npm run build && node dist/login.js",
     "start": "node dist/server.js",
+    "start:http": "node dist/http-server.js",
     "dev": "npm run build && tsc -b --watch",
     "web": "npm run build && node dist/web/main.js",
     "web:start": "npm run build && node dist/web/daemon.js start",

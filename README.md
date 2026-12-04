@@ -6,7 +6,7 @@ unabhängig auf verschiedenen Rechnern installiert werden.
 
 | Paket | Aufgabe | Anleitung |
 |---|---|---|
-| `@sap-notes/mcp` | MCP-Server über stdio, Login-CLI und Diagnose | [MCP](packages/mcp/README.md) |
+| `@sap-notes/mcp` | MCP-Server über stdio oder HTTP mit OAuth, Login-CLI und Diagnose | [MCP](packages/mcp/README.md) |
 | `@sap-notes/web` | Lokale Oberfläche, HTTP-Server, Tresor, Favoriten und Verlauf | [Web](packages/web/README.md) |
 | `@sap-notes/core` | Gemeinsame SAP-Bibliothek | [Core](packages/core/README.md) |
 
@@ -79,7 +79,7 @@ npm run web:restore-vault
 npm run web:cloud-start
 ```
 
-Der Root-Build erzeugt Weiterleitungen für `dist/server.js`, `dist/login.js`,
+Der Root-Build erzeugt Weiterleitungen für `dist/server.js`, `dist/http-server.js`, `dist/login.js`,
 `dist/test-search.js`, `dist/diagnose-search.js`, `dist/web/main.js` und
 `dist/web/daemon.js`. Vorhandene MCP-Client-Konfigurationen können unverändert bleiben.
 Direkt ist auch `node packages/mcp/dist/server.js` möglich.
