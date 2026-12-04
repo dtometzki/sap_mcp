@@ -7,6 +7,16 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.17.0] – 2026-12-04
+
+### Hinzugefügt
+- Docker-Betrieb: `Dockerfile` (Playwright-Basis mit Chromium, läuft als UID 1000) und
+  `compose.yaml` mit den Diensten `web` (Host-Netzwerk, weiterhin nur `127.0.0.1`),
+  `mcp` (stdio per `docker compose run --rm -i -T mcp`) und `mcp-login`.
+  Daten liegen in den Volumes `web-data` und `mcp-data`, MCP-Anhänge im Bind-Mount
+  `./attachments`.
+- `compose.gui.yaml` für sichtbaren Chromium über X11/XWayland (MFA-Login).
+
 ## [1.16.0] – 2026-09-16
 
 ### Hinzugefügt

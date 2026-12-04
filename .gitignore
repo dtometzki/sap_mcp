@@ -30,3 +30,6 @@ server.lock
 # Workspace builds and distributable archives
 .cache/
 artifacts/
+
+# Docker Compose: MCP-Anhänge (Bind-Mount)
+attachments/

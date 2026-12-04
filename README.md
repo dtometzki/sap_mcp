@@ -35,6 +35,52 @@ MCP benötigt anschließend die Anmeldung über `npm run login` oder konfigurier
 Auto-Login-Zugangsdaten. Web wird unter `http://127.0.0.1:3210` bedient und verwaltet
 SAP-Zugang und Sessions ausschließlich im verschlüsselten Tresor.
 
+## Docker Compose (Linux)
+
+Ein Image enthält beide Anwendungen samt Chromium. Daten liegen in Volumes,
+nicht im Image; `.env`, Tresore und Sessions werden nicht ins Image kopiert.
+
+```bash
+docker compose build
+docker compose up -d web                 # http://127.0.0.1:3210
+docker compose ps                        # Status inkl. Healthcheck
+docker compose down                      # sperrt den Tresor (SIGTERM)
+```
+
+Die Web-App bleibt auf `127.0.0.1` beschränkt und prüft den Host-Header exakt.
+Deshalb nutzt der Dienst `network_mode: host` statt eines Port-Mappings; das
+funktioniert nur unter Linux. Ein anderer Port wird mit `SAP_WEB_PORT=3299 docker
+compose up -d web` gesetzt. Der Tresor liegt im Volume `web-data` unter `/data/web`.
+
+MCP läuft pro Client-Aufruf als eigener Container über stdio. Vorher einmalig
+`mkdir attachments` (Ziel der Anhänge, alternativ `SAP_ATTACHMENT_HOST_DIR`):
+
+```json
+{
+  "mcpServers": {
+    "sap-notes": {
+      "command": "docker",
+      "args": ["compose", "-f", "/absoluter/pfad/compose.yaml", "run", "--rm", "-i", "-T", "mcp"]
+    }
+  }
+}
+```
+
+Die MCP-Session liegt im Volume `mcp-data`. Anmeldung entweder per Auto-Login mit
+`SAPUSER`/`SAPPASSWORD` in der `.env` neben `compose.yaml` oder interaktiv mit MFA
+über einen sichtbaren Browser auf dem X11/XWayland-Display des Hosts:
+
+```bash
+xhost +SI:localuser:$(id -un)
+docker compose -f compose.yaml -f compose.gui.yaml run --rm mcp-login
+```
+
+Mit `compose.gui.yaml` kann auch die Web-App „SAP-Anmeldung abschließen“ sichtbar
+anzeigen (`docker compose -f compose.yaml -f compose.gui.yaml up -d web`). Der
+Container läuft als UID/GID 1000; bei einem anderen Host-Benutzer gehören Anhänge
+und X11-Freigabe entsprechend angepasst. Ohne Git-Metadaten zeigt **About** beim
+Commit „Nicht verfügbar“.
+
 ## Entwicklung im Repository
 
 ```bash
