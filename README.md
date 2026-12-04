@@ -35,74 +35,12 @@ MCP benötigt anschließend die Anmeldung über `npm run login` oder konfigurier
 Auto-Login-Zugangsdaten. Web wird unter `http://127.0.0.1:3210` bedient und verwaltet
 SAP-Zugang und Sessions ausschließlich im verschlüsselten Tresor.
 
-## Docker Compose (Linux)
+## Container-Betrieb
 
-Ein Image enthält beide Anwendungen samt Chromium. Daten liegen in Volumes,
-nicht im Image; `.env`, Tresore und Sessions werden nicht ins Image kopiert.
-
-```bash
-docker compose build
-docker compose up -d web                 # http://127.0.0.1:3210
-docker compose ps                        # Status inkl. Healthcheck
-docker compose down                      # sperrt den Tresor (SIGTERM)
-```
-
-Die Web-App lauscht auf genau einer Adresse und prüft den Host-Header exakt.
-Deshalb nutzt der Dienst `network_mode: host` statt eines Port-Mappings; das
-funktioniert nur unter Linux. Adresse und Port kommen aus der `.env` neben
-`compose.yaml`; der Tresor liegt im Volume `web-data` unter `/data/web`.
-
-Für den Zugriff über einen WireGuard-Tunnel die Tunnel-IP des Servers eintragen und
-die App danach unter genau dieser Adresse aufrufen (nicht über `127.0.0.1`):
-
-```dotenv
-SAP_WEB_HOST=10.66.0.1
-SAP_WEB_PORT=3299
-```
-
-Die Schnittstelle muss beim Start existieren; sonst bricht er mit einer Meldung ab
-und `restart: unless-stopped` versucht es erneut.
-
-Für Cloudflare Tunnel + Zero Trust zusätzlich in der `.env` setzen und im Tunnel den
-Public Hostname auf `http://10.66.0.1:3299` zeigen lassen (Access-Application mit
-Policy für die eigene Identität vorher anlegen):
-
-```dotenv
-SAP_WEB_PUBLIC_ORIGIN=https://notes.example.com
-SAP_WEB_ACCESS_TEAM_DOMAIN=team.cloudflareaccess.com
-SAP_WEB_ACCESS_AUD=<AUD-Tag>
-```
-
-Die App prüft das Access-Token selbst; Details in der [Web-Anleitung](packages/web/README.md).
-
-MCP läuft pro Client-Aufruf als eigener Container über stdio. Vorher einmalig
-`mkdir attachments` (Ziel der Anhänge, alternativ `SAP_ATTACHMENT_HOST_DIR`):
-
-```json
-{
-  "mcpServers": {
-    "sap-notes": {
-      "command": "docker",
-      "args": ["compose", "-f", "/absoluter/pfad/compose.yaml", "run", "--rm", "-i", "-T", "mcp"]
-    }
-  }
-}
-```
-
-Die MCP-Session liegt im Volume `mcp-data`. Anmeldung entweder per Auto-Login mit
-`SAPUSER`/`SAPPASSWORD` in der `.env` neben `compose.yaml` oder interaktiv mit MFA
-über einen sichtbaren Browser auf dem X11/XWayland-Display des Hosts:
-
-```bash
-xhost +SI:localuser:$(id -un)
-docker compose -f compose.yaml -f compose.gui.yaml run --rm mcp-login
-```
-
-Mit `compose.gui.yaml` kann auch die Web-App „SAP-Anmeldung abschließen“ sichtbar
-anzeigen (`docker compose -f compose.yaml -f compose.gui.yaml up -d web`). Der
-Container läuft als UID/GID 1000; bei einem anderen Host-Benutzer gehören Anhänge
-und X11-Freigabe entsprechend angepasst. Ohne Git-Metadaten zeigt **About** beim
-Commit „Nicht verfügbar“.
+Dockerfile und Compose-Konfiguration liegen im separaten Repository
+`sap_mcp_docker`, das dieses Repository als Git-Submodule einbindet. Für den Zugriff
+über WireGuard oder Cloudflare Tunnel + Access siehe `SAP_WEB_HOST` und
+`SAP_WEB_PUBLIC_ORIGIN` in der [Web-Anleitung](packages/web/README.md).
 
 ## Entwicklung im Repository
 
