@@ -451,17 +451,17 @@ test("SAP_WEB_HOST accepts one concrete IPv4 address and rejects wildcards", () 
   const previous = process.env.SAP_WEB_HOST;
   try {
     delete process.env.SAP_WEB_HOST; assert.equal(webHost(), "127.0.0.1");
-    process.env.SAP_WEB_HOST = " 10.66.0.1 "; assert.equal(webHost(), "10.66.0.1");
-    assert.equal(webOrigin("10.66.0.1", 3299), "http://10.66.0.1:3299");
-    for (const invalid of ["0.0.0.0", "255.255.255.255", "localhost", "::1", "10.66.0", "http://10.66.0.1"]) {
+    process.env.SAP_WEB_HOST = " 192.0.2.10 "; assert.equal(webHost(), "192.0.2.10");
+    assert.equal(webOrigin("192.0.2.10", 3299), "http://192.0.2.10:3299");
+    for (const invalid of ["0.0.0.0", "255.255.255.255", "localhost", "::1", "192.0.2", "http://192.0.2.10"]) {
       process.env.SAP_WEB_HOST = invalid;
       assert.throws(() => webHost(), /SAP_WEB_HOST/, invalid);
     }
   } finally {
     if (previous === undefined) delete process.env.SAP_WEB_HOST; else process.env.SAP_WEB_HOST = previous;
   }
-  const missing = describeListenError(Object.assign(new Error("listen EADDRNOTAVAIL"), { code: "EADDRNOTAVAIL" }), 3299, "10.66.0.1");
-  assert.ok(missing instanceof WebError); assert.equal(missing.code, "HOST_UNAVAILABLE"); assert.match(missing.message, /10\.66\.0\.1/);
+  const missing = describeListenError(Object.assign(new Error("listen EADDRNOTAVAIL"), { code: "EADDRNOTAVAIL" }), 3299, "192.0.2.10");
+  assert.ok(missing instanceof WebError); assert.equal(missing.code, "HOST_UNAVAILABLE"); assert.match(missing.message, /192\.0\.2\.10/);
 });
 
 test("a server bound to another address accepts exactly that Host and Origin", async (t) => {
