@@ -22,6 +22,8 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
 - Die JWT-Prüfung liegt jetzt als `JwtVerifier` in Core und wird von der Cloudflare-
   Access-Prüfung der Web-App und vom HTTP-MCP-Server gemeinsam genutzt.
 - MCP-Werkzeuge sind in `tools.ts` ausgelagert; stdio- und HTTP-Server nutzen sie gemeinsam.
+- HTTP-MCP protokolliert abgelehnte Tokens mit Grund (z. B. Audience, Issuer, Ablauf) und
+  fehlende Rollen auf stderr, ohne Token-Inhalt.
 
 ### Sicherheit
 - `@modelcontextprotocol/sdk` 1.30.0 → 1.32.2 (u. a. GHSA-46jr-4wx8-v453, GHSA-f897-62hf-6gxq,

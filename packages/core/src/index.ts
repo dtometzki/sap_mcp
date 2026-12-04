@@ -23,6 +23,6 @@ export type { NoteAttachment, AttachmentStream } from "./attachments.js";
 export { cookieHeaderFromState } from "./session.js";
 export { ToolRunner } from "./toolRunner.js";
 export { JwtVerifier } from "./jwt.js";
-export type { JwtClaims, JwtVerifierOptions, FetchJwks } from "./jwt.js";
+export type { JwtCheck, JwtClaims, JwtVerifierOptions, FetchJwks } from "./jwt.js";
 export { assertAllowedPageUrl, isAllowedPageUrl, isAllowedLoginUrl, redactUrlForLog } from "./urls.js";
 export { noteHtmlToMarkdown } from "./noteContent.js";

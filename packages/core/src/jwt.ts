@@ -15,6 +15,8 @@ export interface JwtVerifierOptions {
 }
 
 export type JwtClaims = Record<string, unknown>;
+/** Outcome with a reason for logs; the reason never contains the token itself. */
+export type JwtCheck = { ok: true; claims: JwtClaims } | { ok: false; reason: string };
 export type FetchJwks = (url: string) => Promise<unknown>;
 
 const MAX_TOKEN_LENGTH = 8192;
@@ -66,27 +68,36 @@ export class JwtVerifier {
 
   /** The claims of a correctly signed, current token for this audience; otherwise undefined. */
   async verify(token: string | undefined): Promise<JwtClaims | undefined> {
-    if (!token || token.length > MAX_TOKEN_LENGTH) return undefined;
+    const result = await this.check(token);
+    return result.ok ? result.claims : undefined;
+  }
+
+  /** Like verify(), but says why a token was rejected (safe to log: no token material). */
+  async check(token: string | undefined): Promise<JwtCheck> {
+    const reject = (reason: string): JwtCheck => ({ ok: false, reason });
+    if (!token) return reject("no token");
+    if (token.length > MAX_TOKEN_LENGTH) return reject("token too long");
     const parts = token.split(".");
-    if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return undefined;
+    if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) return reject("not a JWS compact token");
     const [headerPart, payloadPart, signaturePart] = parts as [string, string, string];
     let header: JwtClaims; let claims: JwtClaims;
-    try { header = decodeJson(headerPart); claims = decodeJson(payloadPart); } catch { return undefined; }
-    if (header.alg !== "RS256" || typeof header.kid !== "string") return undefined;
+    try { header = decodeJson(headerPart); claims = decodeJson(payloadPart); } catch { return reject("undecodable header or payload"); }
+    if (header.alg !== "RS256") return reject(`unsupported alg ${JSON.stringify(header.alg)}`);
+    if (typeof header.kid !== "string") return reject("missing kid");
     try {
       await this.refresh(false);
       if (!this.keys.has(header.kid)) await this.refresh(true);
     } catch { /* keep the previous keys; an unknown kid simply fails below */ }
     const key = this.keys.get(header.kid);
-    if (!key) return undefined;
+    if (!key) return reject("unknown signing key (kid)");
     const signed = Buffer.from(`${headerPart}.${payloadPart}`);
-    if (!verify("RSA-SHA256", signed, key, Buffer.from(signaturePart, "base64url"))) return undefined;
+    if (!verify("RSA-SHA256", signed, key, Buffer.from(signaturePart, "base64url"))) return reject("bad signature");
     const seconds = Math.floor(this.now() / 1000);
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!audiences.includes(this.options.audience)) return undefined;
-    if (claims.iss !== this.options.issuer) return undefined;
-    if (typeof claims.exp !== "number" || claims.exp + CLOCK_SKEW_SECONDS <= seconds) return undefined;
-    if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf - CLOCK_SKEW_SECONDS > seconds)) return undefined;
-    return claims;
+    if (!audiences.includes(this.options.audience)) return reject(`audience mismatch: aud=${JSON.stringify(claims.aud ?? null)}, scope=${JSON.stringify(claims.scope ?? null)}`);
+    if (claims.iss !== this.options.issuer) return reject(`issuer mismatch: iss=${JSON.stringify(claims.iss ?? null)}`);
+    if (typeof claims.exp !== "number" || claims.exp + CLOCK_SKEW_SECONDS <= seconds) return reject("expired or missing exp");
+    if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf - CLOCK_SKEW_SECONDS > seconds)) return reject("not yet valid (nbf)");
+    return { ok: true, claims };
   }
 }

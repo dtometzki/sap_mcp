@@ -38,9 +38,9 @@ function demoServer(): McpServer {
   return server;
 }
 
-async function start(config: Partial<McpHttpConfig>, verify: VerifyToken) {
+async function start(config: Partial<McpHttpConfig>, verify: VerifyToken, logs: string[] = []) {
   const full: McpHttpConfig = { ...mcpHttpConfigFromEnv(BASE_ENV), ...config };
-  const server = createMcpHttpServer(full, demoServer, verify);
+  const server = createMcpHttpServer(full, demoServer, verify, line => logs.push(line));
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
   const address = server.address(); if (!address || typeof address === "string") throw new Error("No address");
   const send = (path: string, options: { method?: string; headers?: Record<string, string>; body?: unknown } = {}) => new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
@@ -55,12 +55,14 @@ async function start(config: Partial<McpHttpConfig>, verify: VerifyToken) {
 }
 
 const verifyFake: VerifyToken = token => Promise.resolve(
-  token === "good" ? { sub: "me", realm_access: { roles: ["sap-notes"] } } : token === "no-role" ? { sub: "other" } : undefined,
+  token === "good" ? { ok: true, claims: { sub: "me", realm_access: { roles: ["sap-notes"] } } }
+    : token === "no-role" ? { ok: true, claims: { sub: "other" } } : { ok: false, reason: "test rejection" },
 );
 const initialize = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } };
 
 test("metadata is public; MCP requests need a bearer token, the role, the right host and no foreign origin", async () => {
-  const app = await start({ requiredRole: "sap-notes" }, verifyFake);
+  const logs: string[] = [];
+  const app = await start({ requiredRole: "sap-notes" }, verifyFake, logs);
   try {
     for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]) {
       const prm = await app.send(path);
@@ -84,6 +86,10 @@ test("metadata is public; MCP requests need a bearer token, the role, the right 
     const ok = await app.send("/mcp", { body: initialize, headers: { Authorization: "Bearer good", Origin: "https://mcp.example.com" } });
     assert.equal(ok.status, 200); assert.match(ok.body, /"name":"sap-notes"/);
     assert.equal((await app.send("/health")).status, 200);
+    assert.ok(logs.some(line => line === "401 token rejected: test rejection"), "rejections are logged with their reason");
+    assert.ok(logs.some(line => /^403 role sap-notes missing: sub="other"/.test(line)));
+    assert.ok(!logs.some(line => line.includes("forged")), "no token material in logs");
+    assert.ok(!logs.some(line => line.startsWith("401") && !line.includes(":")), "requests without a token are not logged");
   } finally { app.close(); }
 });
 
@@ -98,7 +104,8 @@ test("an MCP client with a real RS256 token lists and calls tools over HTTP", as
     return `${head}.${body}.${sign("RSA-SHA256", Buffer.from(`${head}.${body}`), privateKey).toString("base64url")}`;
   };
   const verifier = new JwtVerifier({ issuer: "https://auth.example.com/realms/home", audience: "https://mcp.example.com/mcp", jwksUrl: "https://auth.example.com/realms/home/protocol/openid-connect/certs" }, () => Promise.resolve({ keys: [jwk] }));
-  const app = await start({}, token => verifier.verify(token));
+  const logs: string[] = [];
+  const app = await start({}, token => verifier.check(token), logs);
   try {
     const client = new Client({ name: "http-test", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${app.port}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${issue({})}` } } }));
@@ -107,5 +114,6 @@ test("an MCP client with a real RS256 token lists and calls tools over HTTP", as
     await client.close();
     const wrongAudience = await app.send("/mcp", { body: initialize, headers: { Authorization: `Bearer ${issue({ aud: "account" })}` } });
     assert.equal(wrongAudience.status, 401, "a token for another resource is rejected");
+    assert.match(logs.at(-1) ?? "", /^401 token rejected: audience mismatch: aud="account"/);
   } finally { app.close(); }
 });
