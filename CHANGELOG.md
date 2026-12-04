@@ -7,6 +7,29 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.18.0] – 2026-12-04
+
+### Hinzugefügt
+- MCP: Remote-Betrieb über Streamable HTTP (`npm run start:http`, `dist/http-server.js`)
+  als OAuth-Resource-Server für claude.ai-Connectors und Claude Code. Externer
+  Autorisierungsserver (z. B. Keycloak), Protected Resource Metadata (RFC 9728),
+  `401` mit `WWW-Authenticate: Bearer resource_metadata=…`, Prüfung von RS256-Signatur,
+  Issuer, Audience, Laufzeit und optional einer Realm-Rolle; Host-/Origin-Prüfung,
+  zustandslos (nur `POST`). Neue Variablen `SAP_MCP_HTTP_HOST`, `SAP_MCP_HTTP_PORT`,
+  `SAP_MCP_PUBLIC_URL`, `SAP_MCP_OAUTH_*`.
+
+### Geändert
+- Die JWT-Prüfung liegt jetzt als `JwtVerifier` in Core und wird von der Cloudflare-
+  Access-Prüfung der Web-App und vom HTTP-MCP-Server gemeinsam genutzt.
+- MCP-Werkzeuge sind in `tools.ts` ausgelagert; stdio- und HTTP-Server nutzen sie gemeinsam.
+
+### Sicherheit
+- `@modelcontextprotocol/sdk` 1.30.0 → 1.32.2 (u. a. GHSA-46jr-4wx8-v453, GHSA-f897-62hf-6gxq,
+  GHSA-rvq5-wwqv-78pq) sowie transitive Updates (`body-parser`, `cross-spawn`, `fast-uri`,
+  `@hono/node-server`) per `npm audit fix`.
+- `zod` 3 → 4.6.7 (GHSA-mrhx-c7xc-m3w5); `npm audit --omit=dev --audit-level=high` ist
+  wieder sauber.
+
 ## [1.17.0] – 2026-12-04
 
 ### Hinzugefügt

@@ -199,7 +199,7 @@ const CoveoResultSchema = z
   .object({
     title: z.string().optional(),
     clickUri: z.string().optional(),
-    raw: z.record(z.unknown()).optional(),
+    raw: z.record(z.string(), z.unknown()).optional(),
   })
   .passthrough();
 

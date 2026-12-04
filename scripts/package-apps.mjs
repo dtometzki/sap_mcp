@@ -60,7 +60,7 @@ try {
     const manifest = runtimeManifest(await readJson(join(source, 'package.json')));
     manifest.dependencies['@sap-notes/core'] = `file:vendor/${packed.filename}`;
     manifest.scripts = app === 'mcp' ? {
-      start: 'node dist/server.js', login: 'node dist/login.js',
+      start: 'node dist/server.js', 'start:http': 'node dist/http-server.js', login: 'node dist/login.js',
       'test-search': 'node dist/test-search.js', 'diagnose-search': 'node dist/diagnose-search.js',
     } : {
       start: 'node dist/main.js', web: 'node dist/main.js',

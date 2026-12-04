@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const entries = {
   'server.js': 'mcp/server.js',
+  'http-server.js': 'mcp/http-server.js',
   'login.js': 'mcp/login.js',
   'test-search.js': 'mcp/test-search.js',
   'diagnose-search.js': 'mcp/diagnose-search.js',

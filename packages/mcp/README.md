@@ -142,6 +142,78 @@ und optional die für Auto-Login konfigurierten Zugangsdaten.
 Im Workspace kann der Client auf `packages/mcp/dist/server.js` zeigen; der bisherige
 Root-Pfad `dist/server.js` bleibt gültig und behält Root-`.env` vor `$PWD/.env` bei.
 
+## Remote-MCP über HTTP mit OAuth (z. B. Keycloak)
+
+`npm run start:http` startet denselben Server mit Streamable HTTP unter `/mcp`,
+nutzbar von claude.ai-Connectors (auch Claude Desktop und Mobile) und Claude Code.
+Der Server ist ein reiner **OAuth-Resource-Server**: Ein externer Autorisierungsserver
+wie Keycloak übernimmt Login und MFA und stellt Access-Tokens aus. Der MCP-Server
+
+* veröffentlicht die Protected Resource Metadata (RFC 9728) unter
+  `/.well-known/oauth-protected-resource` und `…/mcp`,
+* beantwortet MCP-Anfragen ohne gültiges Token mit `401` und
+  `WWW-Authenticate: Bearer resource_metadata="…"`, damit Clients den Login finden,
+* akzeptiert nur RS256-signierte Tokens des konfigurierten Issuers mit der eigenen
+  URL im `aud`-Claim, gültiger Laufzeit und optional einer Realm-Rolle,
+* prüft Host- und `Origin`-Header (DNS-Rebinding) und arbeitet zustandslos
+  (nur `POST`, keine Sessions). Tokens werden nicht an SAP weitergereicht.
+
+Es gibt keinen Modus ohne Anmeldung. Wer ein gültiges Token hat, sucht mit dem
+S-User des Servers – die Rolle (`SAP_MCP_OAUTH_REQUIRED_ROLE`) auf die eigene
+Person beschränken. Der Server braucht wie im stdio-Betrieb eine eigene SAP-Session
+(`npm run login` oder Auto-Login). `sap_note_attachment_get` speichert Anhänge auf
+dem Server; Text-Anhänge kommen zusätzlich direkt in der Antwort.
+
+### Keycloak einrichten
+
+1. Realm-Rolle `sap-notes` anlegen und nur dem eigenen Benutzer zuweisen.
+2. Client-Scope `mcp:tools` (Typ *Optional*, OpenID Connect) mit einem Mapper
+   *Audience* → *Included Custom Audience* `https://<mcp-host>/mcp`, *Add to access
+   token* an. Keycloak unterstützt den RFC-8707-Parameter `resource` je nach Version
+   nur experimentell; der Mapper sorgt für das richtige `aud`.
+3. Client für claude.ai: Client-ID z. B. `claude-ai`, *Client authentication* aus
+   (Public Client), nur *Standard flow*, PKCE-Methode `S256`, Redirect-URI
+   `https://claude.ai/api/mcp/auth_callback`, Web-Origins leer. `mcp:tools` als
+   optionalen Client-Scope zuordnen.
+4. Optional Client für Claude Code: z. B. `claude-code`, gleiche Einstellungen,
+   Redirect-URI `http://localhost:8080/callback`.
+
+`.env`:
+
+```dotenv
+SAP_MCP_HTTP_HOST=127.0.0.1
+SAP_MCP_HTTP_PORT=3211
+SAP_MCP_PUBLIC_URL=https://mcp.example.com
+SAP_MCP_OAUTH_ISSUER=https://auth.example.com/realms/<realm>
+SAP_MCP_OAUTH_REQUIRED_ROLE=sap-notes
+SAP_MCP_OAUTH_SCOPES=mcp:tools
+```
+
+Der Server muss unter `SAP_MCP_PUBLIC_URL` per HTTPS (Port 443, IPv4) aus dem
+Internet erreichbar sein, z. B. über einen Cloudflare Tunnel, ebenso Keycloak.
+**Kein** Cloudflare Access davor: claude.ai ruft den Server von Anthropics
+Infrastruktur aus auf und kann dessen Login nicht durchlaufen; den Schutz übernehmen
+die Tokens.
+
+Clients:
+
+* **claude.ai** → Einstellungen → Connectors → *Custom connector hinzufügen*,
+  URL `https://<mcp-host>/mcp`, unter OAuth „eigener OAuth-Client“ die Client-ID
+  `claude-ai` eintragen, Secret leer lassen.
+* **Claude Code**:
+  `claude mcp add --transport http --client-id claude-code --callback-port 8080 sap-notes https://<mcp-host>/mcp`
+
+| Variable | Default | Zweck |
+|---|---|---|
+| `SAP_MCP_HTTP_HOST` | `127.0.0.1` | Bind-Adresse (konkrete IPv4-Adresse) |
+| `SAP_MCP_HTTP_PORT` | `3211` | HTTP-Port |
+| `SAP_MCP_PUBLIC_URL` | – | Pflicht: öffentliche Adresse `https://<Host>`; der MCP-Endpunkt ist `<URL>/mcp` |
+| `SAP_MCP_OAUTH_ISSUER` | – | Pflicht: Issuer des Autorisierungsservers, z. B. `https://auth.example.com/realms/<realm>` |
+| `SAP_MCP_OAUTH_AUDIENCE` | `<URL>/mcp` | Erwarteter Eintrag im `aud`-Claim |
+| `SAP_MCP_OAUTH_JWKS_URL` | `<Issuer>/protocol/openid-connect/certs` | Signaturschlüssel (Keycloak-Pfad) |
+| `SAP_MCP_OAUTH_REQUIRED_ROLE` | – | Realm-Rolle, die jedes Token tragen muss |
+| `SAP_MCP_OAUTH_SCOPES` | – | Scopes für Metadaten und 401-Challenge, z. B. `mcp:tools` |
+
 ## Tools
 
 | Tool | Parameter | Rückgabe |
