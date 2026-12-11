@@ -8,6 +8,7 @@ import {
   type JwtCheck,
   type JwtClaims,
 } from "@sap-notes/core";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIPv4 } from "node:net";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -20,6 +21,10 @@ import { createMcpServer, createSapContext, type SapContext } from "./tools.js";
  * verifies them and publishes the Protected Resource Metadata (RFC 9728) so that
  * MCP clients can find the authorization server. Every MCP request needs a valid,
  * RS256-signed bearer token for this resource — there is no unauthenticated mode.
+ *
+ * For clients that can only send a fixed header (no OAuth flow, e.g. Grok), static API
+ * keys can be enabled. The server stores only their SHA-256 hashes; a matching key is
+ * accepted as a bearer token instead of a JWT and needs no realm role.
  */
 
 export const MCP_PATH = "/mcp";
@@ -43,6 +48,22 @@ export interface McpHttpConfig {
   requiredRole?: string;
   /** Optional scopes advertised in the metadata. */
   scopes: string[];
+  /** SHA-256 hashes (32 bytes each) of accepted static API keys; empty = disabled. */
+  apiKeyHashes: Buffer[];
+}
+
+/** SHA-256 of an API key as it is configured in SAP_MCP_API_KEY_SHA256. */
+export function apiKeyHash(key: string): Buffer {
+  return createHash("sha256").update(key, "utf8").digest();
+}
+
+/** Constant-time comparison against every configured hash (no early exit). */
+export function matchesApiKey(token: string, hashes: readonly Buffer[]): boolean {
+  if (hashes.length === 0) return false;
+  const candidate = apiKeyHash(token);
+  let match = false;
+  for (const hash of hashes) match = timingSafeEqual(candidate, hash) || match;
+  return match;
 }
 
 function fail(message: string): never { throw new PublicError(message); }
@@ -74,10 +95,15 @@ export function mcpHttpConfigFromEnv(env: NodeJS.ProcessEnv = process.env): McpH
   const requiredRole = env.SAP_MCP_OAUTH_REQUIRED_ROLE?.trim() || undefined;
   const scopes = (env.SAP_MCP_OAUTH_SCOPES ?? "").split(/[\s,]+/).filter(Boolean);
   if (scopes.some(scope => !/^[\x21\x23-\x5B\x5D-\x7E]+$/.test(scope))) fail("SAP_MCP_OAUTH_SCOPES enthält ungültige Zeichen.");
+  const rawHashes = (env.SAP_MCP_API_KEY_SHA256 ?? "").split(/[\s,]+/).filter(Boolean);
+  if (rawHashes.some(hash => !/^[0-9a-fA-F]{64}$/.test(hash))) {
+    fail("SAP_MCP_API_KEY_SHA256 muss SHA-256-Hashes als 64 Hex-Zeichen enthalten (mehrere durch Komma getrennt), nicht den Key selbst.");
+  }
   return {
     host, port, publicOrigin: publicUrl.origin, publicHost: publicUrl.host, resource,
     issuer, audience: env.SAP_MCP_OAUTH_AUDIENCE?.trim() || resource, jwksUrl,
     ...(requiredRole ? { requiredRole } : {}), scopes,
+    apiKeyHashes: rawHashes.map(hash => Buffer.from(hash, "hex")),
   };
 }
 
@@ -158,18 +184,21 @@ export function createMcpHttpServer(config: McpHttpConfig, newMcpServer: () => M
 
     const authorization = request.headers.authorization;
     const token = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : undefined;
-    const result = await verifyToken(token);
-    if (!result.ok) {
-      // A request without any token is the normal start of the OAuth flow; log only real rejections.
-      if (token) log(`401 token rejected: ${result.reason}`);
-      sendJson(response, 401, { error: "invalid_token" }, { "WWW-Authenticate": challenge(token ? "invalid_token" : undefined) });
-      return;
-    }
-    const { claims } = result;
-    if (config.requiredRole && !hasRole(claims, config.requiredRole)) {
-      log(`403 role ${config.requiredRole} missing: sub=${JSON.stringify(claims.sub ?? null)}, realm roles=${JSON.stringify((claims.realm_access as { roles?: unknown } | undefined)?.roles ?? null)}`);
-      sendJson(response, 403, { error: "insufficient_scope" }, { "WWW-Authenticate": challenge("insufficient_scope") });
-      return;
+    // A configured static API key is set by the operator and needs no realm role.
+    if (!(token && matchesApiKey(token, config.apiKeyHashes))) {
+      const result = await verifyToken(token);
+      if (!result.ok) {
+        // A request without any token is the normal start of the OAuth flow; log only real rejections.
+        if (token) log(`401 token rejected: ${result.reason}`);
+        sendJson(response, 401, { error: "invalid_token" }, { "WWW-Authenticate": challenge(token ? "invalid_token" : undefined) });
+        return;
+      }
+      const { claims } = result;
+      if (config.requiredRole && !hasRole(claims, config.requiredRole)) {
+        log(`403 role ${config.requiredRole} missing: sub=${JSON.stringify(claims.sub ?? null)}, realm roles=${JSON.stringify((claims.realm_access as { roles?: unknown } | undefined)?.roles ?? null)}`);
+        sendJson(response, 403, { error: "insufficient_scope" }, { "WWW-Authenticate": challenge("insufficient_scope") });
+        return;
+      }
     }
     // Stateless Streamable HTTP: no server-initiated streams, no sessions to hijack.
     if (method !== "POST") {
@@ -202,7 +231,7 @@ export async function run(envDirectories: readonly string[] = applicationEnvDire
     process.once("SIGINT", () => void shutdown());
     process.once("SIGTERM", () => void shutdown());
     await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(config.port, config.host, resolve); });
-    process.stderr.write(`[sap-notes] MCP over HTTP: http://${config.host}:${config.port}${MCP_PATH} (public ${config.resource}, issuer ${config.issuer})\n`);
+    process.stderr.write(`[sap-notes] MCP over HTTP: http://${config.host}:${config.port}${MCP_PATH} (public ${config.resource}, issuer ${config.issuer}${config.apiKeyHashes.length > 0 ? `, ${config.apiKeyHashes.length} API key(s)` : ""})\n`);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException | undefined)?.code;
     const message = code === "EADDRINUSE" ? "Port ist bereits belegt (SAP_MCP_HTTP_PORT)."

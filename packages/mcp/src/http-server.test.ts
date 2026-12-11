@@ -6,7 +6,7 @@ import { JwtVerifier } from "@sap-notes/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { createMcpHttpServer, mcpHttpConfigFromEnv, type McpHttpConfig, type VerifyToken } from "./http-server.js";
+import { apiKeyHash, createMcpHttpServer, matchesApiKey, mcpHttpConfigFromEnv, type McpHttpConfig, type VerifyToken } from "./http-server.js";
 
 const BASE_ENV = {
   SAP_MCP_PUBLIC_URL: "https://mcp.example.com",
@@ -30,6 +30,37 @@ test("HTTP MCP configuration requires a public https origin and an https issuer"
     { SAP_MCP_HTTP_HOST: "0.0.0.0" }, { SAP_MCP_HTTP_HOST: "localhost" }, { SAP_MCP_HTTP_PORT: "70000" }, { SAP_MCP_OAUTH_SCOPES: "bad\"scope" },
   ];
   for (const change of invalid) assert.throws(() => mcpHttpConfigFromEnv({ ...BASE_ENV, ...change }), /SAP_MCP_/, JSON.stringify(change));
+});
+
+test("API key hashes are parsed from SAP_MCP_API_KEY_SHA256 and compared by hash", () => {
+  assert.deepEqual(mcpHttpConfigFromEnv(BASE_ENV).apiKeyHashes, []);
+  const first = apiKeyHash("smk_first").toString("hex");
+  const second = apiKeyHash("smk_second").toString("hex").toUpperCase();
+  const config = mcpHttpConfigFromEnv({ ...BASE_ENV, SAP_MCP_API_KEY_SHA256: ` ${first}, ${second} ` });
+  assert.equal(config.apiKeyHashes.length, 2);
+  assert.ok(matchesApiKey("smk_first", config.apiKeyHashes));
+  assert.ok(matchesApiKey("smk_second", config.apiKeyHashes));
+  assert.ok(!matchesApiKey("smk_other", config.apiKeyHashes));
+  assert.ok(!matchesApiKey(first, config.apiKeyHashes), "the hash itself is not a key");
+  assert.ok(!matchesApiKey("smk_first", []));
+  for (const bad of ["smk_plain_key", first.slice(1), `${first}0`, `${first},zz`]) {
+    assert.throws(() => mcpHttpConfigFromEnv({ ...BASE_ENV, SAP_MCP_API_KEY_SHA256: bad }), /SAP_MCP_API_KEY_SHA256/, bad);
+  }
+});
+
+test("a configured API key is accepted as bearer token without a realm role; others still need a valid token", async () => {
+  const logs: string[] = [];
+  const app = await start({ requiredRole: "sap-notes", apiKeyHashes: [apiKeyHash("smk_grok")] }, verifyFake, logs);
+  try {
+    const ok = await app.send("/mcp", { body: initialize, headers: { Authorization: "Bearer smk_grok" } });
+    assert.equal(ok.status, 200); assert.match(ok.body, /"name":"sap-notes"/);
+    const wrong = await app.send("/mcp", { body: initialize, headers: { Authorization: "Bearer smk_wrong" } });
+    assert.equal(wrong.status, 401);
+    assert.equal((await app.send("/mcp", { body: initialize, headers: { Authorization: "smk_grok" } })).status, 401, "the Bearer prefix is required");
+    assert.equal((await app.send("/mcp", { body: initialize, headers: { Authorization: "Bearer smk_grok", Host: "evil.example.com" } })).status, 403);
+    assert.equal((await app.send("/mcp", { body: initialize, headers: { Authorization: "Bearer good" } })).status, 200, "OAuth tokens keep working");
+    assert.ok(!logs.some(line => line.includes("smk_")), "no key material in logs");
+  } finally { app.close(); }
 });
 
 function demoServer(): McpServer {

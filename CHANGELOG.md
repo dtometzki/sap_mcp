@@ -7,6 +7,15 @@ die Versionierung an [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [1.19.0] – 2026-12-11
+
+### Hinzugefügt
+- MCP über HTTP: statische API-Keys für Clients ohne OAuth-Flow (z. B. Grok).
+  `SAP_MCP_API_KEY_SHA256` nimmt SHA-256-Hashes (Hex, kommagetrennt) auf; ein passender
+  Key wird als `Authorization: Bearer <Key>` angenommen, läuft nicht ab und braucht keine
+  Realm-Rolle. Vergleich in konstanter Zeit, keine Key-Inhalte im Log. OAuth-Tokens
+  funktionieren unverändert.
+
 ## [1.18.0] – 2026-12-04
 
 ### Hinzugefügt
