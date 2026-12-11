@@ -158,7 +158,7 @@ wie Keycloak übernimmt Login und MFA und stellt Access-Tokens aus. Der MCP-Serv
 * prüft Host- und `Origin`-Header (DNS-Rebinding) und arbeitet zustandslos
   (nur `POST`, keine Sessions). Tokens werden nicht an SAP weitergereicht.
 
-Es gibt keinen Modus ohne Anmeldung. Wer ein gültiges Token hat, sucht mit dem
+Es gibt keinen Modus ohne Anmeldung (für Clients ohne OAuth siehe *Statischer API-Key*). Wer ein gültiges Token hat, sucht mit dem
 S-User des Servers – die Rolle (`SAP_MCP_OAUTH_REQUIRED_ROLE`) auf die eigene
 Person beschränken. Der Server braucht wie im stdio-Betrieb eine eigene SAP-Session
 (`npm run login` oder Auto-Login). `sap_note_attachment_get` speichert Anhänge auf
@@ -203,6 +203,34 @@ Clients:
 * **Claude Code**:
   `claude mcp add --transport http --client-id claude-code --callback-port 8080 sap-notes https://<mcp-host>/mcp`
 
+### Statischer API-Key (Clients ohne OAuth, z. B. Grok)
+
+Manche Clients können nur einen festen Header mitschicken und keinen OAuth-Login
+durchlaufen. Dafür nimmt der Server zusätzlich statische API-Keys an. Gespeichert wird
+nur ihr SHA-256-Hash; ein passender Key gilt als Bearer-Token, läuft nicht ab und braucht
+keine Realm-Rolle. OAuth-Tokens funktionieren unverändert weiter.
+
+Key erzeugen und Hash bilden (der Key selbst gehört nur in den Client):
+
+```bash
+KEY="smk_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')"
+echo "$KEY"                                           # in den Client eintragen
+printf %s "$KEY" | shasum -a 256 | cut -d' ' -f1      # Linux: sha256sum
+```
+
+`.env` des Servers:
+
+```dotenv
+SAP_MCP_API_KEY_SHA256=<64 Hex-Zeichen>
+```
+
+Mehrere Keys (z. B. zum Wechseln ohne Ausfall) durch Komma trennen. Gesperrt wird ein
+Key, indem sein Hash entfernt und der Server neu gestartet wird.
+
+Client-Header: `Authorization: Bearer <Key>`. In Grok unter *Connect Apps →
+MCP-Server hinzufügen* als Header mit Schlüssel `Authorization` und Wert
+`Bearer smk_…` eintragen.
+
 | Variable | Default | Zweck |
 |---|---|---|
 | `SAP_MCP_HTTP_HOST` | `127.0.0.1` | Bind-Adresse (konkrete IPv4-Adresse) |
@@ -213,6 +241,7 @@ Clients:
 | `SAP_MCP_OAUTH_JWKS_URL` | `<Issuer>/protocol/openid-connect/certs` | Signaturschlüssel (Keycloak-Pfad) |
 | `SAP_MCP_OAUTH_REQUIRED_ROLE` | – | Realm-Rolle, die jedes Token tragen muss |
 | `SAP_MCP_OAUTH_SCOPES` | – | Scopes für Metadaten und 401-Challenge, z. B. `mcp:tools` |
+| `SAP_MCP_API_KEY_SHA256` | – | SHA-256-Hashes (Hex, kommagetrennt) statischer API-Keys für Clients ohne OAuth; leer = aus |
 
 ## Tools
 
